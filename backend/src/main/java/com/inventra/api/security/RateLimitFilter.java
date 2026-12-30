@@ -95,7 +95,7 @@ public final class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain chain) throws IOException, ServletException {
-        if (enabled && request.getRequestURI().startsWith("/api/v1/auth/")) {
+        if (enabled && decodedPath(request).startsWith("/api/v1/auth/")) {
             String clientIp = resolveClientIp(request);
             evictStaleEntries();
             if (!isAllowed(clientIp)) {
@@ -111,6 +111,16 @@ public final class RateLimitFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * The path the way Spring routes it. {@code getRequestURI()} is the raw, still
+     * percent-encoded text, so matching on it let an encoded spelling of the same endpoint
+     * reach the controller without being counted.
+     */
+    private static String decodedPath(HttpServletRequest request) {
+        String pathInfo = request.getPathInfo();
+        return pathInfo == null ? request.getServletPath() : request.getServletPath() + pathInfo;
     }
 
     /**
