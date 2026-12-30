@@ -28,6 +28,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 /**
  * Integration tests for {@link ReportService}.
@@ -496,6 +497,37 @@ class ReportServiceTest extends BaseIntegrationTest {
             OrderSummaryResponse response = reportService.getOrderSummary(start, end);
 
             assertThat(response.averageFulfillmentTimeHours()).isNull();
+        }
+
+        @Test
+        @Transactional
+        @DisplayName("keeps fractions of an hour in the average fulfillment time")
+        void averagesFulfillmentTimeWithFractions() {
+            // 50 and 110 minutes average to 80 minutes. Whole hours per order would give 0.5.
+            addSubmittedAndDelivered(createOrder("ORD-001", OrderStatus.DELIVERED, "100.00"), 50);
+            addSubmittedAndDelivered(createOrder("ORD-002", OrderStatus.DELIVERED, "100.00"), 110);
+
+            OrderSummaryResponse response = reportService.getOrderSummary(
+                    LocalDate.now().minusDays(30), LocalDate.now().plusDays(1));
+
+            assertThat(response.averageFulfillmentTimeHours()).isCloseTo(80 / 60.0, within(0.001));
+        }
+
+        private void addSubmittedAndDelivered(Order order, int minutes) {
+            entityManager.flush();
+            Instant submitted = Instant.parse("2026-01-05T10:00:00Z");
+            insertHistory(order, OrderStatus.SUBMITTED, submitted);
+            insertHistory(order, OrderStatus.DELIVERED, submitted.plusSeconds(minutes * 60L));
+        }
+
+        private void insertHistory(Order order, OrderStatus toStatus, Instant changedAt) {
+            entityManager.persist(OrderStatusHistory.builder()
+                    .order(order)
+                    .toStatus(toStatus)
+                    .changedBy(testUser)
+                    .changedAt(changedAt)
+                    .build());
+            entityManager.flush();
         }
 
         @Test
