@@ -3,6 +3,7 @@ package com.inventra.api.exception;
 import com.inventra.api.exception.ResourceInUseException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -179,6 +180,19 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(ApiError.of(409, "Conflict",
                         "This record was modified by another request. Reload and try again."));
+    }
+
+    /**
+     * MySQL picked this transaction as the victim of a deadlock, or it waited too long for a
+     * row lock. The transaction was rolled back completely, so repeating the request is safe.
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleLockFailure(PessimisticLockingFailureException ex) {
+        log.warn("Row lock failure ({})", ex.getClass().getSimpleName());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(ApiError.of(409, "Conflict",
+                        "This record is being changed by another request. Please try again."));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

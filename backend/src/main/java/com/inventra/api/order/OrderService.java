@@ -416,22 +416,33 @@ public class OrderService {
         return products;
     }
 
+    /**
+     * Stock rows are always locked in product-id order. Two orders holding the same products in
+     * a different line order would otherwise lock them crosswise, and MySQL would kill one of
+     * the transactions with a deadlock error.
+     */
+    private static List<OrderItem> inLockOrder(Order order) {
+        return order.getItems().stream()
+                .sorted(Comparator.comparing((OrderItem item) -> item.getProduct().getId()))
+                .toList();
+    }
+
     private void reserveStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.reserveStock(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }
     }
 
     private void releaseStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.releaseReservation(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }
     }
 
     private void deductStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.deductStock(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }

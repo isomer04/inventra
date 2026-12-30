@@ -477,6 +477,49 @@ class RaceConditionTest extends BaseIntegrationTest {
     }
 
     /**
+     * Stock is reserved at submit, so this is where overselling could happen. The tests above
+     * only create drafts. However many submits win, reserved stock must match them exactly.
+     */
+    @Test
+    void concurrentSubmits_neverReserveMoreThanIsInStock() throws Exception {
+        String prodId = createProduct("SUBMIT-RACE", "Submit Race", createCategory("Submit Race"));
+        receiveStock(prodId, 3);
+        String custId = createCustomer("Submit Race", "submit-race@example.com");
+        List<String> orders = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            orders.add(createOrder(custId, item(prodId, 1)));
+        }
+
+        List<Integer> statuses = submitTogether(orders);
+
+        assertThat(statuses).allMatch(s -> s == 200 || s == 409);
+        long accepted = statuses.stream().filter(s -> s == 200).count();
+        assertThat(accepted).isBetween(1L, 3L);
+        mockMvc.perform(get("/api/v1/inventory/" + prodId)
+                        .header("Authorization", bearer(adminTokens)))
+                .andExpect(jsonPath("$.quantityReserved").value((int) accepted))
+                .andExpect(jsonPath("$.quantityOnHand").value(3));
+    }
+
+    /** Same two products, opposite line order. A deadlock here used to surface as a 500. */
+    @Test
+    void concurrentSubmits_withProductsInOppositeOrder_neverFailWithServerError() throws Exception {
+        String catId = createCategory("Lock Order");
+        String first = createProduct("LOCK-ORDER-1", "First", catId);
+        String second = createProduct("LOCK-ORDER-2", "Second", catId);
+        receiveStock(first, 100);
+        receiveStock(second, 100);
+        String custId = createCustomer("Lock Order", "lock-order@example.com");
+
+        for (int round = 0; round < 10; round++) {
+            List<Integer> statuses = submitTogether(List.of(
+                    createOrder(custId, item(first, 1) + "," + item(second, 1)),
+                    createOrder(custId, item(second, 1) + "," + item(first, 1))));
+            assertThat(statuses).allMatch(s -> s == 200 || s == 409);
+        }
+    }
+
+    /**
      * An edit that started while the order was a draft must not commit after the order was
      * submitted. Otherwise the submitted order holds items that were never priced or reserved.
      */

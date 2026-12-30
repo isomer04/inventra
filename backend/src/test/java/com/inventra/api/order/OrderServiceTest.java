@@ -595,6 +595,30 @@ class OrderServiceTest {
         assertThat(order.getUpdatedAt()).isAfter(before);
     }
 
+    @Test
+    void submitOrder_thenReservesStockInProductIdOrder() {
+        // Two orders with the same products in a different line order must lock the stock rows
+        // in the same order, or MySQL rolls one of them back with a deadlock.
+        Order order = Order.builder()
+                .id(ORDER_ID)
+                .tenantId(TENANT_ID)
+                .status(OrderStatus.DRAFT)
+                .build();
+        order.addItem(orderItem("line-1", "product-b", 1));
+        order.addItem(orderItem("line-2", "product-a", 2));
+
+        when(orderRepository.findByIdAndTenantId(ORDER_ID, TENANT_ID)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(userService.getUserEntity(USER_ID)).thenReturn(
+                User.builder().id(USER_ID).email("user@test.com").build());
+
+        orderService.submitOrder(ORDER_ID, new TransitionRequest(), USER_ID);
+
+        InOrder stockCalls = inOrder(stockMovementService);
+        stockCalls.verify(stockMovementService).reserveStock("product-a", 2, ORDER_ID, USER_ID);
+        stockCalls.verify(stockMovementService).reserveStock("product-b", 1, ORDER_ID, USER_ID);
+    }
+
     private static Product product(String id) {
         return Product.builder()
                 .id(id)
