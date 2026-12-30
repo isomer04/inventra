@@ -5,6 +5,7 @@ import com.inventra.api.category.dto.CreateCategoryRequest;
 import com.inventra.api.category.dto.UpdateCategoryRequest;
 import com.inventra.api.entity.Category;
 import com.inventra.api.entity.Tenant;
+import com.inventra.api.exception.InvalidRequestException;
 import com.inventra.api.exception.ResourceInUseException;
 import com.inventra.api.exception.ResourceNotFoundException;
 import com.inventra.api.repository.CategoryRepository;
@@ -195,6 +196,24 @@ class CategoryServiceTest {
         categoryService.delete(CATEGORY_ID);
 
         verify(categoryRepository).delete(category);
+    }
+
+    @Test
+    void update_whenNewParentIsADescendant_thenThrowsInvalidRequestException() {
+        // CATEGORY_ID -> child -> grandchild, then try to move CATEGORY_ID under the grandchild.
+        Category category = Category.builder().id(CATEGORY_ID).build();
+        Category child = Category.builder().id("child").parent(category).build();
+        Category grandchild = Category.builder().id("grandchild").parent(child).build();
+
+        when(categoryRepository.findByIdAndTenantId(CATEGORY_ID, TENANT_ID)).thenReturn(Optional.of(category));
+        when(categoryRepository.findByIdAndTenantId("grandchild", TENANT_ID)).thenReturn(Optional.of(grandchild));
+
+        assertThatThrownBy(() -> categoryService.update(CATEGORY_ID,
+                new UpdateCategoryRequest("Renamed", "grandchild")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("subcategories");
+
+        verify(categoryRepository, never()).save(any());
     }
 
     @Test

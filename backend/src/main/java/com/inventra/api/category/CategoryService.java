@@ -5,7 +5,7 @@ import com.inventra.api.category.dto.CreateCategoryRequest;
 import com.inventra.api.category.dto.UpdateCategoryRequest;
 import com.inventra.api.entity.Category;
 import com.inventra.api.entity.Tenant;
-import com.inventra.api.exception.DuplicateResourceException;
+import com.inventra.api.exception.InvalidRequestException;
 import com.inventra.api.exception.ResourceInUseException;
 import com.inventra.api.exception.ResourceNotFoundException;
 import com.inventra.api.repository.CategoryRepository;
@@ -18,7 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -76,6 +78,7 @@ public class CategoryService {
             }
             Category parent = categoryRepository.findByIdAndTenantId(req.parentId(), TenantContext.requireTenantId())
                     .orElseThrow(() -> new ResourceNotFoundException("Parent category not found: " + req.parentId()));
+            requireNotDescendantOf(id, parent);
             category.setParent(parent);
         } else {
             category.setParent(null);
@@ -105,6 +108,21 @@ public class CategoryService {
 
         categoryRepository.delete(category);
         log.info("Deleted category [{}]", LogSanitizer.sanitize(id));
+    }
+
+    /**
+     * Rejects a move that would make a category its own ancestor. A cycle has no root, so every
+     * category in it disappears from the tree in the UI and any walk up the parents never ends.
+     */
+    private void requireNotDescendantOf(String categoryId, Category newParent) {
+        Set<String> visited = new HashSet<>();
+        // visited also stops the walk if the stored data already contains a cycle.
+        for (Category c = newParent; c != null && visited.add(c.getId()); c = c.getParent()) {
+            if (c.getId().equals(categoryId)) {
+                throw new InvalidRequestException(
+                        "A category cannot be moved under one of its own subcategories");
+            }
+        }
     }
 
     private Category loadInTenant(String id) {
