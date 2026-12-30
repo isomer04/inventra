@@ -134,6 +134,20 @@ class RequestValidationTest extends BaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("POST /api/v1/products with more than two price decimals returns 400")
+    void createProduct_whenPriceHasThreeDecimals_thenReturns400() throws Exception {
+        // The column is DECIMAL(12,2). MySQL would round 10.005 to 10.01 without telling anyone.
+        CreateProductRequest request = new CreateProductRequest(
+            "SKU-001", "Product Name", null, null, new BigDecimal("10.005"), null);
+
+        mockMvc.perform(post("/api/v1/products")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.violations[?(@.field == 'unitPrice')]").exists());
+    }
+
+    @Test
     @DisplayName("POST /api/v1/products with null price returns 400")
     void createProduct_whenPriceIsNull_thenReturns400() throws Exception {
         CreateProductRequest request = new CreateProductRequest(
