@@ -278,6 +278,26 @@ class OrderLifecycleIntegrationTest extends BaseIntegrationTest {
         }
 
         @Test
+        @DisplayName("An inactive customer cannot be given a new order")
+        void inactiveCustomerCannotOrder() throws Exception {
+            mockMvc.perform(put("/api/v1/customers/" + customerId)
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("status", "INACTIVE"))))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/orders")
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "customerId", customerId,
+                                    "items", List.of(Map.of(
+                                            "productId", productId,
+                                            "quantity", 1))))))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
         @DisplayName("SUBMITTED order cannot be updated")
         void submittedCannotBeUpdated() throws Exception {
             String orderId = createOrder(customerId, productId, 1);

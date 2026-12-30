@@ -56,7 +56,7 @@ public class OrderService {
                 LogSanitizer.sanitize(userId),
                 LogSanitizer.sanitize(tenantId));
 
-        Customer customer = customerService.getCustomerEntity(request.getCustomerId());
+        Customer customer = requireActiveCustomer(request.getCustomerId());
         User user = userService.getUserEntity(userId);
         String orderNumber = orderNumberGenerator.generateOrderNumber();
 
@@ -111,8 +111,9 @@ public class OrderService {
 
         Order order = requireEditableOrder(orderId, tenantId);
 
-        if (request.getCustomerId() != null) {
-            order.setCustomer(customerService.getCustomerEntity(request.getCustomerId()));
+        if (request.getCustomerId() != null
+                && !request.getCustomerId().equals(order.getCustomer().getId())) {
+            order.setCustomer(requireActiveCustomer(request.getCustomerId()));
         }
 
         if (request.getItems() != null) {
@@ -260,6 +261,16 @@ public class OrderService {
         }
 
         return applyTransitionAndAudit(order, OrderStatus.CANCELLED, request, userId, AuditEventType.ORDER_CANCELLED.toString());
+    }
+
+    /** Inactive customers keep their existing orders but cannot be given new ones. */
+    private Customer requireActiveCustomer(String customerId) {
+        Customer customer = customerService.getCustomerEntity(customerId);
+        if (customer.getStatus() == CustomerStatus.INACTIVE) {
+            throw new InvalidRequestException(
+                    "This customer is inactive. Reactivate the customer before creating orders for them.");
+        }
+        return customer;
     }
 
     private Order requireOrder(String orderId, String tenantId) {

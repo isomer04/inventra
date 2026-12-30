@@ -596,6 +596,25 @@ class OrderServiceTest {
     }
 
     @Test
+    void createOrder_whenCustomerIsInactive_thenThrowsInvalidRequestException() {
+        Customer inactive = Customer.builder()
+                .id(CUSTOMER_ID)
+                .tenantId(TENANT_ID)
+                .status(CustomerStatus.INACTIVE)
+                .build();
+        when(customerService.getCustomerEntity(CUSTOMER_ID)).thenReturn(inactive);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCustomerId(CUSTOMER_ID);
+        request.setItems(List.of(new CreateOrderItemRequest(PRODUCT_ID, 1)));
+
+        assertThatThrownBy(() -> orderService.createOrder(request, USER_ID))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("inactive");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
     void submitOrder_thenReservesStockInProductIdOrder() {
         // Two orders with the same products in a different line order must lock the stock rows
         // in the same order, or MySQL rolls one of them back with a deadlock.
