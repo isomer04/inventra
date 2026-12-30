@@ -5,21 +5,37 @@ import com.inventra.api.auth.dto.TokenResponse;
 import com.inventra.api.category.dto.CreateCategoryRequest;
 import com.inventra.api.customer.dto.CreateCustomerRequest;
 import com.inventra.api.inventory.dto.ReceiveStockRequest;
+import com.inventra.api.order.OrderService;
+import com.inventra.api.order.dto.CreateOrderItemRequest;
+import com.inventra.api.order.dto.UpdateOrderRequest;
 import com.inventra.api.product.dto.CreateProductRequest;
+import com.inventra.api.tenant.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -29,6 +45,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * and duplicate prevention work correctly under concurrent load.
  */
 class RaceConditionTest extends BaseIntegrationTest {
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private TokenResponse adminTokens;
 
@@ -411,5 +436,87 @@ class RaceConditionTest extends BaseIntegrationTest {
 
         // Category names are not unique — both may succeed
         assertThat(successCount.get()).isGreaterThanOrEqualTo(1);
+    }
+
+    private String createOrder(String custId, String itemsJson) throws Exception {
+        return idFrom(mockMvc.perform(post("/api/v1/orders")
+                        .header("Authorization", bearer(adminTokens))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerId\":\"" + custId + "\",\"items\":[" + itemsJson + "]}"))
+                .andExpect(status().isCreated())
+                .andReturn());
+    }
+
+    private static String item(String productId, int quantity) {
+        return "{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + "}";
+    }
+
+    /** Submits every order at the same moment and returns the HTTP status codes. */
+    private List<Integer> submitTogether(List<String> orderIds) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(orderIds.size());
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (String orderId : orderIds) {
+                results.add(executor.submit(() -> {
+                    start.await();
+                    return mockMvc.perform(post("/api/v1/orders/" + orderId + "/submit")
+                                    .header("Authorization", bearer(adminTokens)))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> result : results) {
+                statuses.add(result.get(60, TimeUnit.SECONDS));
+            }
+            return statuses;
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /**
+     * An edit that started while the order was a draft must not commit after the order was
+     * submitted. Otherwise the submitted order holds items that were never priced or reserved.
+     */
+    @Test
+    void editThatOverlapsWithSubmit_isRejected() throws Exception {
+        String catId = createCategory("Edit Race");
+        String reserved = createProduct("EDIT-RACE-1", "Reserved", catId);
+        String swappedIn = createProduct("EDIT-RACE-2", "Swapped in", catId);
+        receiveStock(reserved, 10);
+        String orderId = createOrder(createCustomer("Edit Race", "edit-race@example.com"), item(reserved, 1));
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT tenant_id, created_by FROM `order` WHERE id = ?", orderId);
+
+        ExecutorService submitter = Executors.newSingleThreadExecutor();
+        TenantContext.setTenantId((String) row.get("tenant_id"));
+        try {
+            assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(tx -> {
+                orderService.updateOrder(orderId,
+                        UpdateOrderRequest.builder()
+                                .items(List.of(new CreateOrderItemRequest(swappedIn, 5)))
+                                .build(),
+                        (String) row.get("created_by"));
+                // The edit is not flushed yet. Submit the same order from another transaction.
+                try {
+                    int submitStatus = submitter.submit(() -> mockMvc.perform(
+                                    post("/api/v1/orders/" + orderId + "/submit")
+                                            .header("Authorization", bearer(adminTokens)))
+                            .andReturn().getResponse().getStatus()).get(30, TimeUnit.SECONDS);
+                    assertThat(submitStatus).isEqualTo(200);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            })).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        } finally {
+            TenantContext.clear();
+            submitter.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT product_id FROM order_item WHERE order_id = ?", String.class, orderId))
+                .containsExactly(reserved);
     }
 }
