@@ -27,10 +27,17 @@ RETENTION_DAYS="${RETENTION_DAYS:-14}"
 : "${MYSQL_DATABASE:?MYSQL_DATABASE must be set}"
 : "${BACKUP_PASSWORD:?BACKUP_PASSWORD must be set}"
 
+# Dumps hold password hashes and customer data, so only the owner may read them.
+umask 077
 mkdir -p "$BACKUP_DIR"
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 DUMP_FILE="$BACKUP_DIR/inventra-$TIMESTAMP.sql.gz"
+
+# Dump to a temporary name and rename at the end. A dump that dies half way is still a valid
+# gzip file, so under its final name restore.sh would accept it as a good backup.
+PARTIAL_FILE="$DUMP_FILE.partial"
+trap 'rm -f "$PARTIAL_FILE"' EXIT
 
 echo "[$(date -u +%FT%TZ)] Starting backup -> $DUMP_FILE"
 
@@ -50,15 +57,15 @@ docker compose -f "$COMPOSE_FILE" exec -T \
         --set-gtid-purged=OFF \
         -u "$BACKUP_USER" \
         "$MYSQL_DATABASE" \
-    | gzip > "$DUMP_FILE"
+    | gzip > "$PARTIAL_FILE"
 
 # Verify the dump is non-trivial (at least 1 KB after gzip)
-size=$(stat -c%s "$DUMP_FILE" 2>/dev/null || stat -f%z "$DUMP_FILE")
+size=$(stat -c%s "$PARTIAL_FILE" 2>/dev/null || stat -f%z "$PARTIAL_FILE")
 if [ "$size" -lt 1024 ]; then
     echo "[ERROR] Dump file is suspiciously small ($size bytes). Aborting." >&2
-    rm -f "$DUMP_FILE"
     exit 1
 fi
+mv "$PARTIAL_FILE" "$DUMP_FILE"
 
 echo "[$(date -u +%FT%TZ)] Backup complete: $(du -h "$DUMP_FILE" | cut -f1)"
 
