@@ -1,6 +1,6 @@
 import { Injectable, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { BehaviorSubject, Observable, tap, finalize, shareReplay, switchMap, catchError, of, map, throwError } from 'rxjs';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
@@ -50,9 +50,11 @@ export class AuthService {
           // synchronously, then fill in the profile fields the token doesn't carry.
           this.setCurrentUser(this.createUserFromPayload(payload));
           this.scheduleProfileRefresh(payload.sub);
-        } else {
+        } else if (!this.getRefreshToken()) {
           this.clearTokens();
         }
+        // Otherwise the access token is just past its 15 minutes. Keep the refresh token:
+        // the route guards call ensureAuthenticated(), which exchanges it for a new pair.
       }
     } catch (error) {
       console.error('Failed to initialize auth state:', error);
@@ -194,6 +196,7 @@ export class AuthService {
             });
           } else {
             this.setCurrentUser(this.createUserFromPayload(payload));
+            this.scheduleProfileRefresh(payload.sub);
           }
         }
       }),
@@ -204,6 +207,28 @@ export class AuthService {
     );
     
     return this.refreshInFlight$;
+  }
+
+  /** Whether an expired access token could still be exchanged for a new one. */
+  canRefresh(): boolean {
+    return !!this.getRefreshToken();
+  }
+
+  /**
+   * Like {@link isAuthenticated}, but renews an expired access token first when a refresh
+   * token is available. Emits `false` when the user has to log in again.
+   */
+  ensureAuthenticated(): Observable<boolean> {
+    if (this.isAuthenticated()) return of(true);
+    if (!this.canRefresh()) return of(false);
+    return this.refreshToken().pipe(
+      map(() => this.isAuthenticated()),
+      catchError((error: unknown) => {
+        // Only a rejected token ends the session. After a network error it is still good.
+        if (error instanceof HttpErrorResponse && error.status === 401) this.clearSession();
+        return of(false);
+      })
+    );
   }
 
   isAuthenticated(): boolean {

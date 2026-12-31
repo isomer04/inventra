@@ -226,4 +226,50 @@ describe('AuthService', () => {
     expect(sessionStorage.getItem('access_token')).toBeNull();
     httpMock.verify();
   });
+
+  describe('expired access token with a refresh token still in storage', () => {
+    beforeEach(() => {
+      sessionStorage.setItem('access_token', makeJwt({ ...validPayload, exp: pastExp }));
+      sessionStorage.setItem('refresh_token', 'refresh-1');
+    });
+
+    it('keeps the refresh token on startup and exchanges it on demand', () => {
+      const { service, httpMock } = bootstrap();
+      expect(service.isAuthenticated()).toBe(false);
+      expect(service.canRefresh()).toBe(true);
+
+      let authenticated: boolean | undefined;
+      service.ensureAuthenticated().subscribe(ok => { authenticated = ok; });
+      const req = httpMock.expectOne('/api/v1/auth/refresh');
+      expect(req.request.body).toEqual({ refreshToken: 'refresh-1' });
+      req.flush({ accessToken: makeJwt(validPayload), refreshToken: 'refresh-2', expiresIn: 900 });
+
+      expect(authenticated).toBe(true);
+      expect(service.isAuthenticated()).toBe(true);
+      expect(service.hasRole(UserRole.ADMIN)).toBe(true);
+      expect(sessionStorage.getItem('refresh_token')).toBe('refresh-2');
+    });
+
+    it('ends the session when the server rejects the refresh token', () => {
+      const { service, httpMock } = bootstrap();
+
+      let authenticated: boolean | undefined;
+      service.ensureAuthenticated().subscribe(ok => { authenticated = ok; });
+      httpMock.expectOne('/api/v1/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
+
+      expect(authenticated).toBe(false);
+      expect(sessionStorage.getItem('refresh_token')).toBeNull();
+    });
+
+    it('keeps the refresh token when the server cannot be reached', () => {
+      const { service, httpMock } = bootstrap();
+
+      let authenticated: boolean | undefined;
+      service.ensureAuthenticated().subscribe(ok => { authenticated = ok; });
+      httpMock.expectOne('/api/v1/auth/refresh').error(new ProgressEvent('error'));
+
+      expect(authenticated).toBe(false);
+      expect(sessionStorage.getItem('refresh_token')).toBe('refresh-1');
+    });
+  });
 });
