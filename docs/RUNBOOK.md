@@ -178,7 +178,8 @@ Document the date of the last successful restore drill below:
 2. Update `JWT_SECRET` in `.env`
 3. Restart the app: `docker compose -f docker-compose.prod.yml restart app`
 4. **All existing access tokens become invalid immediately** (signature mismatch) — users will be forced to log in again.
-5. **All existing refresh tokens become invalid** — the SHA-256 hash of any submitted token will not match what is stored.
+5. **Refresh tokens stay valid.** They are random values that do not depend on `JWT_SECRET`. Revoke them too, so every session really ends:
+   `UPDATE refresh_token SET revoked = TRUE WHERE revoked = FALSE;`
 
 ### Scenario 4: Compromised DB password
 
