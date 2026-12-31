@@ -25,8 +25,8 @@
           <div class="low-stock__item-qty">
             <span
               class="low-stock__qty-badge"
-              [class.low-stock__qty-badge--critical]="item.quantityOnHand === 0">
-              {{ item.quantityOnHand }}
+              [class.low-stock__qty-badge--critical]="available(item) <= 0">
+              {{ available(item) }}
             </span>
             <a [routerLink]="['/inventory']" class="low-stock__item-link" aria-label="View in inventory">
               <i class="bi bi-arrow-right" aria-hidden="true"></i>
