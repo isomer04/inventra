@@ -39,7 +39,7 @@
                 formControlName="customerId"
               >
                 <option value="">Select a customer</option>
-                @for (customer of customers(); track customer.id) {
+                @for (customer of selectableCustomers(); track customer.id) {
                   <option [value]="customer.id">{{ customer.name }}</option>
                 }
               </select>
@@ -89,7 +89,7 @@
                           formControlName="productId"
                         >
                           <option value="">Select a product</option>
-                          @for (product of products(); track product.id) {
+                          @for (product of selectableProducts(i); track product.id) {
                             <option [value]="product.id">{{ product.name }} — {{ product.unitPrice | currency }}</option>
                           }
                         </select>

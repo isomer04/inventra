@@ -112,7 +112,8 @@ export class ProductFormComponent implements OnInit {
     const request: ProductCreateRequest | ProductUpdateRequest = {
       sku: formValue.sku!,
       name: formValue.name!,
-      description: formValue.description || undefined,
+      // The API leaves a missing field unchanged, so clearing the description must send ''.
+      description: formValue.description || (this.isEditMode() && this.description?.dirty ? '' : undefined),
       categoryId: formValue.categoryId || undefined,
       unitPrice: formValue.unitPrice!,
       unitOfMeasure: formValue.unitOfMeasure || undefined,
