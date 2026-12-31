@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { AuthService } from './auth.service';
+import { authInterceptor } from '../interceptors/auth.interceptor';
 import { UserRole, UserStatus } from '../../models';
 
 /**
@@ -248,6 +249,55 @@ describe('AuthService', () => {
       expect(service.isAuthenticated()).toBe(true);
       expect(service.hasRole(UserRole.ADMIN)).toBe(true);
       expect(sessionStorage.getItem('refresh_token')).toBe('refresh-2');
+    });
+
+    it('shares one refresh between parallel callers, because a reused token ends every session', () => {
+      const { service, httpMock } = bootstrap();
+      const results: boolean[] = [];
+
+      service.ensureAuthenticated().subscribe(ok => results.push(ok));
+      service.ensureAuthenticated().subscribe(ok => results.push(ok));
+      httpMock.expectOne('/api/v1/auth/refresh')
+        .flush({ accessToken: makeJwt(validPayload), refreshToken: 'refresh-2', expiresIn: 900 });
+
+      expect(results).toEqual([true, true]);
+    });
+
+    it('does not loop when the API keeps answering 401 after the refresh', async () => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(withInterceptors([authInterceptor])),
+          provideHttpClientTesting(),
+          provideRouter([{ path: '**', children: [] }]),
+        ],
+      });
+      const httpMock = TestBed.inject(HttpTestingController);
+      const http = TestBed.inject(HttpClient);
+      const unauthorized = { status: 401, statusText: 'Unauthorized' };
+      const counts = { refresh: 0, other: 0 };
+
+      TestBed.inject(AuthService).ensureAuthenticated().subscribe();
+      http.get('/api/v1/orders').subscribe({ error: () => undefined });
+
+      // Answer until the app goes quiet: refreshes succeed, everything else is a 401.
+      for (let round = 0; round < 20; round++) {
+        for (const req of httpMock.match(() => true)) {
+          if (req.request.url.endsWith('/auth/refresh')) {
+            counts.refresh++;
+            req.flush({ accessToken: makeJwt(validPayload), refreshToken: `r-${counts.refresh}`, expiresIn: 900 });
+          } else {
+            counts.other++;
+            req.flush({}, unauthorized);
+          }
+        }
+        await Promise.resolve();
+      }
+
+      // One first try and one retry each for /orders and the profile, then it stops.
+      expect(counts.other).toBe(4);
+      expect(counts.refresh).toBeLessThanOrEqual(3);
+      httpMock.verify();
     });
 
     it('ends the session when the server rejects the refresh token', () => {
