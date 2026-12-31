@@ -9,6 +9,7 @@ import { StockMovement, MovementType, Page, Product } from '../../../models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge';
+import { endOfDay, startOfDay } from '../../../core/utils/dates';
 
 @Component({
   selector: 'app-movement-history',
@@ -48,8 +49,8 @@ export class MovementHistoryComponent implements OnInit {
 
     const params: Record<string, string | number> = { page: this.currentPage(), size: this.pageSize, sort: 'createdAt,desc' };
     if (this.selectedType) params['type'] = this.selectedType;
-    if (this.startDate) params['startDate'] = this.startDate;
-    if (this.endDate) params['endDate'] = this.endDate;
+    if (this.startDate) params['startDate'] = startOfDay(this.startDate);
+    if (this.endDate) params['endDate'] = endOfDay(this.endDate);
 
     this.movementService.getMovements(params)
       .pipe(
@@ -100,17 +101,6 @@ export class MovementHistoryComponent implements OnInit {
   }
 
   getProduct(productId: string): Product | undefined { return this.products().get(productId); }
-
-  movementTypeToStatus(type: MovementType): string {
-    switch (type) {
-      case MovementType.RECEIPT:             return 'delivered';
-      case MovementType.ADJUSTMENT:          return 'processing';
-      case MovementType.RESERVATION:         return 'shipped';
-      case MovementType.RESERVATION_RELEASE: return 'pending';
-      case MovementType.DEDUCTION:           return 'cancelled';
-      default:                               return 'pending';
-    }
-  }
 
   getQuantityClass(quantity: number): string { return quantity > 0 ? 'qty-positive' : 'qty-negative'; }
 

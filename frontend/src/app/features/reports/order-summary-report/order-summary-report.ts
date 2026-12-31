@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { ReportService } from '../../../core/services/report.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { lastThirtyDays } from '../../../core/utils/dates';
 import { OrderSummaryReport } from '../../../models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
@@ -23,8 +24,9 @@ export class OrderSummaryReportComponent implements OnInit {
   report = signal<OrderSummaryReport | null>(null);
   loading = signal(true);
 
-  startDate = '';
-  endDate = '';
+  // The API requires both dates, so start with the last 30 days instead of an empty range.
+  startDate = lastThirtyDays().startDate;
+  endDate = lastThirtyDays().endDate;
 
   ngOnInit(): void {
     this.loadReport();

@@ -3,6 +3,7 @@ import { RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ReportService } from '../../../core/services/report.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { lastThirtyDays } from '../../../core/utils/dates';
 import { StockMovementReport } from '../../../models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
@@ -22,8 +23,9 @@ export class StockMovementsReportComponent implements OnInit {
   report = signal<StockMovementReport | null>(null);
   loading = signal(true);
 
-  startDate = '';
-  endDate = '';
+  // The API requires both dates, so start with the last 30 days instead of an empty range.
+  startDate = lastThirtyDays().startDate;
+  endDate = lastThirtyDays().endDate;
   groupBy: 'type' | 'date' = 'type';
 
   ngOnInit(): void {

@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, DestroyRef, signal, computed } from '@angular/core';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CurrencyPipe, DatePipe, KeyValuePipe } from '@angular/common';
 import { OrderService } from '../../../core/services/order.service';
@@ -10,6 +10,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge';
 import { ConfirmationDialog } from '../../../shared/components/confirmation-dialog/confirmation-dialog';
+import { endOfDay, startOfDay } from '../../../core/utils/dates';
+import { loadAllPages } from '../../../core/utils/load-all-pages';
 
 @Component({
   selector: 'app-order-list',
@@ -23,6 +25,7 @@ export class OrderListComponent implements OnInit {
   private customerService = inject(CustomerService);
   private toastService = inject(ToastService);
   private destroyRef = inject(DestroyRef);
+  private route = inject(ActivatedRoute);
 
   orders = signal<Order[]>([]);
   customers = signal(new Map<string, Customer>());
@@ -56,6 +59,8 @@ export class OrderListComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    // "View Orders" on a customer page links here with ?customerId=.
+    this.selectedCustomerId = this.route.snapshot.queryParamMap.get('customerId') ?? '';
     this.loadOrders();
     this.loadCustomers();
   }
@@ -71,8 +76,8 @@ export class OrderListComponent implements OnInit {
 
     if (this.selectedStatus) params['status'] = this.selectedStatus;
     if (this.selectedCustomerId) params['customerId'] = this.selectedCustomerId;
-    if (this.startDate) params['startDate'] = this.startDate;
-    if (this.endDate) params['endDate'] = this.endDate;
+    if (this.startDate) params['startDate'] = startOfDay(this.startDate);
+    if (this.endDate) params['endDate'] = endOfDay(this.endDate);
 
     this.orderService.getOrders(params)
       .pipe(
@@ -94,12 +99,12 @@ export class OrderListComponent implements OnInit {
   }
 
   loadCustomers(): void {
-    this.customerService.getCustomers({ page: 0, size: 1000 })
+    loadAllPages(params => this.customerService.getCustomers(params))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (page) => {
+        next: (customers) => {
           const map = new Map<string, Customer>();
-          page.content.forEach(customer => map.set(customer.id, customer));
+          customers.forEach(customer => map.set(customer.id, customer));
           this.customers.set(map);
         },
         error: (error) => { console.error('Failed to load customers:', error); }

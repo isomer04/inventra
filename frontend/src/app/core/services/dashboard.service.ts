@@ -19,11 +19,7 @@ import {
 import { InventoryItem } from '../../models/inventory.model';
 import { Order, Page } from '../../models';
 import { SILENT_ERROR } from '../interceptors/http-context-tokens';
-
-/** Format a Date as YYYY-MM-DD without pulling in date-fns. */
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
+import { lastThirtyDays } from '../utils/dates';
 
 /**
  * Shared HttpContext that suppresses the global error-interceptor toast.
@@ -48,11 +44,7 @@ export class DashboardService {
    * catchError so one failure doesn't kill the whole dashboard.
    */
   loadOverview(): Observable<DashboardOverview> {
-    const today = new Date();
-    const thirtyDaysAgo = new Date(today);
-    thirtyDaysAgo.setDate(today.getDate() - 30);
-    const startDate = isoDate(thirtyDaysAgo);
-    const endDate = isoDate(today);
+    const { startDate, endDate } = lastThirtyDays();
 
     const inventorySummary$ = this.reportService
       .getInventorySummary()
