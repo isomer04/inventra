@@ -61,9 +61,32 @@ A multi-tenant inventory and order management SaaS built to production-readiness
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-The production stack serves the Angular SPA via nginx on port `80`, keeps MySQL and the API on the internal Docker network, and fails fast on any missing required env var. See `.env.example` for the full list.
+The production stack serves the Angular SPA via nginx on port `443` (port `80` redirects to HTTPS), keeps MySQL and the API on the internal Docker network, and fails fast on any missing required env var or TLS certificate. See `.env.example` for the full list.
 
 ## 🏗️ Architecture
+
+### How it fits together
+
+```mermaid
+flowchart LR
+    browser["Browser"]
+
+    subgraph compose["Docker Compose production stack"]
+        nginx["nginx<br/>TLS, security headers, auth rate limit"]
+        spa["Angular 21 SPA<br/>static files"]
+        api["Spring Boot 4.1 API<br/>JWT, roles, tenant context"]
+        db[("MySQL 8.4")]
+    end
+
+    backup["scripts/backup.sh<br/>gzipped dumps on the host"]
+
+    browser -->|"HTTPS"| nginx
+    nginx -->|"serves"| spa
+    nginx -->|"proxies /api/"| api
+    api -->|"app user, data only"| db
+    api -->|"Flyway user, migrations at startup"| db
+    db -->|"mysqldump, read-only user"| backup
+```
 
 ### Tech Stack
 
@@ -86,7 +109,7 @@ The production stack serves the Angular SPA via nginx on port `80`, keeps MySQL 
 **Infra**
 - Docker Compose (dev + prod profiles)
 - nginx as the production reverse proxy with hardened security headers
-- GitHub Actions CI (build, test, SAST, SCA, Docker smoke test)
+- GitHub Actions CI (build, test, SAST, Docker smoke test)
 
 ### Features
 
@@ -136,7 +159,7 @@ cd backend && mvn test -P mutation-test
 cd frontend && npm test
 ```
 
-**Coverage:** 208 tests across unit (JwtService, OrderService, AuthService, StockMovementService, and more), integration (schema + constraint verification via Testcontainers), API boundary, and frontend accessibility tests.
+**Coverage:** 515 backend tests and 709 frontend tests across unit (JwtService, OrderService, AuthService, StockMovementService, and more), integration (schema + constraint verification via Testcontainers), API boundary, and frontend accessibility tests.
 
 ## 🛠️ Development
 
@@ -162,13 +185,12 @@ Key security hardening includes:
 
 - JWT `iss`/`aud` claims enforced on parse; startup guard rejects weak secrets
 - Refresh tokens hashed with SHA-256 before storage; rotated on every use
-- All 39 `getTenantId()` calls replaced with `requireTenantId()` — fails loudly if called without tenant context
-- `@PreAuthorize` on every controller method — access policy visible in code, not just config
+- Services read the tenant through `requireTenantId()`, which fails loudly if called without tenant context
+- `@PreAuthorize` on every controller except the public auth endpoints — access policy visible in code, not just config
 - Input validation: `@Size` constraints on all free-text fields, body size capped at 2MB at both Spring and nginx layers
-- JSON output HTML-escapes `<`, `>`, `&`, `'` via custom `JacksonConfig`
 - nginx: CSP, HSTS with `preload`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`
 - Docker base images pinned to SHA-256 digests
-- OWASP Dependency-Check + SpotBugs + Find Security Bugs in CI (fails on CVSS ≥ 7 / Medium+)
+- SpotBugs + Find Security Bugs in CI (fails on Medium+); OWASP Dependency-Check as a separate Maven profile (fails on CVSS ≥ 7)
 - DB privilege separation: Flyway runs as a DDL user; the app runs as a DML-only user
 
 ## 💾 Backups
