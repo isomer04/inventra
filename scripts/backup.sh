@@ -70,6 +70,7 @@ mv "$PARTIAL_FILE" "$DUMP_FILE"
 echo "[$(date -u +%FT%TZ)] Backup complete: $(du -h "$DUMP_FILE" | cut -f1)"
 
 echo "[$(date -u +%FT%TZ)] Pruning dumps older than $RETENTION_DAYS days"
-find "$BACKUP_DIR" -name 'inventra-*.sql.gz' -type f -mtime +"$RETENTION_DAYS" -print -delete
+# .partial files are normally removed on exit, but survive a power cut or kill -9.
+find "$BACKUP_DIR" \( -name 'inventra-*.sql.gz' -o -name 'inventra-*.sql.gz.partial' \) -type f -mtime +"$RETENTION_DAYS" -print -delete
 
 echo "[$(date -u +%FT%TZ)] Done."

@@ -53,3 +53,21 @@ def test_good_dump_is_complete_and_private(tmp_path: Path) -> None:
     assert dump.name.startswith("inventra-") and dump.name.endswith(".sql.gz")
     assert len(gzip.decompress(dump.read_bytes()).splitlines()) == 400
     assert stat.S_IMODE(dump.stat().st_mode) == 0o600
+
+
+def test_old_dumps_and_leftover_partials_are_pruned(tmp_path: Path) -> None:
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir()
+    old = [
+        backup_dir / "inventra-20200101T000000Z.sql.gz",
+        backup_dir / "inventra-20200102T000000Z.sql.gz.partial",
+    ]
+    for file in old:
+        file.touch()
+        os.utime(file, (0, 0))
+
+    result, _ = run_backup(tmp_path, dump_exit=0)
+
+    assert result.returncode == 0, result.stderr
+    assert not any(file.exists() for file in old)
+    assert len(list(backup_dir.iterdir())) == 1
