@@ -28,6 +28,15 @@ describe('loadAllPages', () => {
     expect(fetchPage).toHaveBeenCalledTimes(3);
   });
 
+  it('asks for every page in an order that has no ties', async () => {
+    const fetchPage = server(450);
+
+    await firstValueFrom(loadAllPages(fetchPage));
+
+    const sorts = fetchPage.mock.calls.map(([params]) => (params as { sort?: string }).sort);
+    expect(sorts).toEqual(['name,id,asc', 'name,id,asc', 'name,id,asc']);
+  });
+
   it('makes one request when everything fits, or when there is nothing', async () => {
     const fits = server(5);
     const empty = server(0);

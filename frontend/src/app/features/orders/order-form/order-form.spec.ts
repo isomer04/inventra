@@ -99,14 +99,14 @@ describe('OrderFormComponent', () => {
     it('should load customers on init', () => {
       fixture.detectChanges();
       
-      expect(customerService.getCustomers).toHaveBeenCalledWith({ page: 0, size: 1000 });
+      expect(customerService.getCustomers).toHaveBeenCalledWith({ page: 0, size: 1000, sort: 'name,id,asc' });
       expect(component.customers().length).toBe(2);
     });
 
     it('should load products on init', () => {
       fixture.detectChanges();
       
-      expect(productService.getProducts).toHaveBeenCalledWith({ page: 0, size: 1000 });
+      expect(productService.getProducts).toHaveBeenCalledWith({ page: 0, size: 1000, sort: 'name,id,asc' });
       expect(component.products().length).toBe(2);
     });
 
