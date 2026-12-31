@@ -78,12 +78,16 @@ export class CustomerFormComponent implements OnInit {
     this.submitting.set(true);
     const formValue = this.customerForm.value;
 
+    // The API leaves a missing field unchanged, so a field the user emptied must be sent as ''.
+    const textOrCleared = (field: string): string | undefined =>
+      formValue[field] || (this.isEditMode() && this.customerForm.get(field)?.dirty ? '' : undefined);
+
     const request: CustomerCreateRequest | CustomerUpdateRequest = {
       name:    formValue.name!,
-      email:   formValue.email   || undefined,
-      phone:   formValue.phone   || undefined,
-      address: formValue.address || undefined,
-      notes:   formValue.notes   || undefined,
+      email:   textOrCleared('email'),
+      phone:   textOrCleared('phone'),
+      address: textOrCleared('address'),
+      notes:   textOrCleared('notes'),
       status:  formValue.status
     };
 

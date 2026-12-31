@@ -374,6 +374,17 @@ describe('CustomerFormComponent', () => {
       component.isEditMode.set(true);
     });
 
+    it('should send emptied fields so the API clears them', () => {
+      customerService.updateCustomer.mockReturnValue(of(mockCustomer));
+      component.customerForm.patchValue({ name: 'Customer', phone: '555-0300', email: '' });
+      component.email?.markAsDirty();
+
+      component.onSubmit();
+
+      expect(customerService.updateCustomer).toHaveBeenCalledWith('cust-1',
+        expect.objectContaining({ email: '', phone: '555-0300' }));
+    });
+
     it('should update customer with valid data', () => {
       customerService.updateCustomer.mockReturnValue(of(mockCustomer));
 

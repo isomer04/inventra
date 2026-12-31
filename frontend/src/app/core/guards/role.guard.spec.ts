@@ -1,3 +1,4 @@
+import { Observable, firstValueFrom, of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { Router, ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { roleGuard } from './role.guard';
@@ -16,6 +17,8 @@ import { vi } from 'vitest';
 describe('roleGuard', () => {
   let authServiceSpy: {
     isAuthenticated: ReturnType<typeof vi.fn>;
+    canRefresh: ReturnType<typeof vi.fn>;
+    ensureAuthenticated: ReturnType<typeof vi.fn>;
     hasAnyRole: ReturnType<typeof vi.fn>;
   };
   let routerSpy: { createUrlTree: ReturnType<typeof vi.fn> };
@@ -26,7 +29,12 @@ describe('roleGuard', () => {
   const fakeTree = {} as UrlTree;
 
   beforeEach(() => {
-    authServiceSpy = { isAuthenticated: vi.fn(), hasAnyRole: vi.fn() };
+    authServiceSpy = {
+      isAuthenticated: vi.fn(),
+      canRefresh: vi.fn().mockReturnValue(false),
+      ensureAuthenticated: vi.fn(),
+      hasAnyRole: vi.fn(),
+    };
     routerSpy = { createUrlTree: vi.fn().mockReturnValue(fakeTree) };
     toastSpy = { error: vi.fn() };
 
@@ -73,5 +81,18 @@ describe('roleGuard', () => {
       ['/login'],
       { queryParams: { returnUrl: '/admin' } }
     );
+  });
+
+  it('renews an expired session before it checks the role', async () => {
+    authServiceSpy.isAuthenticated.mockReturnValue(false);
+    authServiceSpy.canRefresh.mockReturnValue(true);
+    authServiceSpy.ensureAuthenticated.mockReturnValue(of(true));
+    authServiceSpy.hasAnyRole.mockReturnValue(true);
+
+    const guard = roleGuard([UserRole.ADMIN]);
+    const result = TestBed.runInInjectionContext(() => guard(mockRoute, mockState));
+
+    expect(await firstValueFrom(result as Observable<boolean | UrlTree>)).toBe(true);
+    expect(routerSpy.createUrlTree).not.toHaveBeenCalled();
   });
 });

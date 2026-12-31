@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, Router, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { OrderFormComponent } from './order-form';
 import { OrderService } from '../../../core/services/order.service';
@@ -60,7 +60,7 @@ describe('OrderFormComponent', () => {
         { provide: ToastService, useValue: toastSpy },
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { paramMap: { get: () => null } } }
+          useValue: { snapshot: { paramMap: { get: () => null }, queryParamMap: convertToParamMap({}) } }
         }
       ]
     }).compileComponents();
@@ -99,15 +99,53 @@ describe('OrderFormComponent', () => {
     it('should load customers on init', () => {
       fixture.detectChanges();
       
-      expect(customerService.getCustomers).toHaveBeenCalledWith({ page: 0, size: 1000 });
+      expect(customerService.getCustomers).toHaveBeenCalledWith({ page: 0, size: 1000, sort: 'name,id,asc' });
       expect(component.customers().length).toBe(2);
     });
 
     it('should load products on init', () => {
       fixture.detectChanges();
       
-      expect(productService.getProducts).toHaveBeenCalledWith({ page: 0, size: 1000 });
+      expect(productService.getProducts).toHaveBeenCalledWith({ page: 0, size: 1000, sort: 'name,id,asc' });
       expect(component.products().length).toBe(2);
+    });
+
+    it('should load every page when there are more customers than the server returns at once', () => {
+      const [first, second] = mockCustomers;
+      customerService.getCustomers.mockImplementation((params?: { page?: number }) => of({
+        content: [params?.page === 1 ? second : first],
+        number: params?.page ?? 0, size: 1, totalElements: 2, totalPages: 2
+      }));
+      fixture.detectChanges();
+
+      expect(component.customers().map(c => c.id)).toEqual(['cust-1', 'cust-2']);
+    });
+
+    it('should offer only active customers and products for a new order', () => {
+      customerService.getCustomers.mockReturnValue(of({
+        ...mockCustomerPage,
+        content: [mockCustomers[0], { ...mockCustomers[1], status: CustomerStatus.INACTIVE }]
+      }));
+      productService.getProducts.mockReturnValue(of({
+        ...mockProductPage,
+        content: [mockProducts[0], { ...mockProducts[1], status: ProductStatus.DISCONTINUED }]
+      }));
+      fixture.detectChanges();
+
+      expect(component.selectableCustomers().map(c => c.id)).toEqual(['cust-1']);
+      expect(component.selectableProducts(0).map(p => p.id)).toEqual(['prod-1']);
+    });
+
+    it('should preselect the customer and product from the link', () => {
+      Object.assign(activatedRoute.snapshot, {
+        queryParamMap: convertToParamMap({ customerId: 'cust-2', productId: 'prod-1' })
+      });
+      fixture.detectChanges();
+
+      expect(component.orderForm.value).toEqual(expect.objectContaining({
+        customerId: 'cust-2',
+        items: [{ productId: 'prod-1', quantity: 1 }]
+      }));
     });
 
     it('should add one item in create mode', () => {
@@ -464,6 +502,13 @@ describe('OrderFormComponent', () => {
       component.onSubmit();
 
       expect(orderService.updateOrder).toHaveBeenCalledWith('order-1', expect.any(Object));
+
+      // Emptying the notes must reach the API. Leaving the field out means "no change" there.
+      component.notes?.setValue('');
+      component.notes?.markAsDirty();
+      component.onSubmit();
+      expect(orderService.updateOrder).toHaveBeenLastCalledWith('order-1', expect.objectContaining({ notes: '' }));
+
       expect(toastService.success).toHaveBeenCalledWith('Order updated successfully');
       expect(router.navigate).toHaveBeenCalledWith(['/orders', 'order-1']);
     });

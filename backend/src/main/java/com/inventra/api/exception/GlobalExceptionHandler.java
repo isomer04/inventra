@@ -3,6 +3,7 @@ package com.inventra.api.exception;
 import com.inventra.api.exception.ResourceInUseException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -10,9 +11,13 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 
@@ -45,6 +50,41 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
                 .body(ApiError.of(415, "Unsupported Media Type",
                         "Content type '" + ex.getContentType() + "' is not supported. Use application/json."));
+    }
+
+    // The four handlers below exist because handleGeneric catches Exception: without them,
+    // ordinary client mistakes that Spring MVC would answer with 4xx came back as a 500.
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException ex) {
+        return ResponseEntity
+                .badRequest()
+                .body(ApiError.of(400, "Bad Request",
+                        "Required parameter '" + ex.getParameterName() + "' is missing"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        // Name the parameter but never echo the rejected value back.
+        return ResponseEntity
+                .badRequest()
+                .body(ApiError.of(400, "Bad Request",
+                        "Parameter '" + ex.getName() + "' has an invalid value"));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity
+                .status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(ApiError.of(405, "Method Not Allowed",
+                        "Method " + ex.getMethod() + " is not supported for this path"));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleUnknownPath(NoResourceFoundException ex) {
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(ApiError.of(404, "Not Found", "The requested path does not exist"));
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -179,6 +219,19 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(ApiError.of(409, "Conflict",
                         "This record was modified by another request. Reload and try again."));
+    }
+
+    /**
+     * MySQL picked this transaction as the victim of a deadlock, or it waited too long for a
+     * row lock. The transaction was rolled back completely, so repeating the request is safe.
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> handleLockFailure(PessimisticLockingFailureException ex) {
+        log.warn("Row lock failure ({})", ex.getClass().getSimpleName());
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(ApiError.of(409, "Conflict",
+                        "This record is being changed by another request. Please try again."));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

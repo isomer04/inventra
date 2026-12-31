@@ -1,4 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+// Self-hosted. The production CSP allows fonts and styles from this origin only.
+@use '@fontsource/inter/latin-400.css';
+@use '@fontsource/inter/latin-500.css';
+@use '@fontsource/inter/latin-600.css';
+@use '@fontsource/inter/latin-700.css';
 
 body {
   font-family: var(--font-family);

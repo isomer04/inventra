@@ -6,9 +6,10 @@ import { OrderService } from '../../../core/services/order.service';
 import { CustomerService } from '../../../core/services/customer.service';
 import { ProductService } from '../../../core/services/product.service';
 import { ToastService } from '../../../core/services/toast.service';
-import { OrderStatus, Customer, Product, Page, OrderCreateRequest } from '../../../models';
+import { OrderStatus, Customer, CustomerStatus, Product, ProductStatus, OrderCreateRequest } from '../../../models';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs/operators';
+import { loadAllPages } from '../../../core/utils/load-all-pages';
 
 @Component({
   selector: 'app-order-form',
@@ -48,7 +49,10 @@ export class OrderFormComponent implements OnInit {
       this.isEditMode.set(true);
       this.loadOrder(id);
     } else {
-      this.addItem();
+      // Customer and product pages link here with ?customerId= or ?productId=.
+      const query = this.route.snapshot.queryParamMap;
+      this.orderForm.patchValue({ customerId: query.get('customerId') ?? '' });
+      this.addItem(query.get('productId') ?? '');
     }
   }
 
@@ -61,19 +65,19 @@ export class OrderFormComponent implements OnInit {
   }
 
   loadCustomers(): void {
-    this.customerService.getCustomers({ page: 0, size: 1000 })
+    loadAllPages(params => this.customerService.getCustomers(params))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (page) => { this.customers.set(page.content); },
+        next: (customers) => { this.customers.set(customers); },
         error: (error) => { console.error('Failed to load customers:', error); this.toastService.error('Failed to load customers'); }
       });
   }
 
   loadProducts(): void {
-    this.productService.getProducts({ page: 0, size: 1000 })
+    loadAllPages(params => this.productService.getProducts(params))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (page: Page<Product>) => { this.products.set(page.content); },
+        next: (products) => { this.products.set(products); },
         error: (error) => { console.error('Failed to load products:', error); this.toastService.error('Failed to load products'); }
       });
   }
@@ -117,6 +121,18 @@ export class OrderFormComponent implements OnInit {
     this.items.removeAt(index);
   }
 
+  /** Inactive customers cannot get new orders. Keep the one a draft already has selectable. */
+  selectableCustomers(): Customer[] {
+    const current = this.customerId?.value;
+    return this.customers().filter(c => c.status === CustomerStatus.ACTIVE || c.id === current);
+  }
+
+  /** Discontinued products cannot be submitted. Keep the one a line already has selectable. */
+  selectableProducts(index: number): Product[] {
+    const current = this.items.at(index).get('productId')?.value;
+    return this.products().filter(p => p.status === ProductStatus.ACTIVE || p.id === current);
+  }
+
   getProduct(productId: string): Product | undefined {
     return this.products().find(p => p.id === productId);
   }
@@ -148,7 +164,8 @@ export class OrderFormComponent implements OnInit {
     // Prices are display-only on the client. The backend owns price locking at submit.
     const request: OrderCreateRequest = {
       customerId: formValue.customerId!,
-      notes: formValue.notes || undefined,
+      // The API leaves a missing field unchanged, so clearing the notes must send ''.
+      notes: formValue.notes || (this.isEditMode() && this.notes?.dirty ? '' : undefined),
       items
     };
 

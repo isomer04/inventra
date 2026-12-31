@@ -317,8 +317,10 @@ public class ReportService {
     }
 
     private Double getAverageFulfillmentTime(String tenantId, LocalDate startDate, LocalDate endDate) {
+        // Measured in seconds, then converted. TIMESTAMPDIFF(HOUR, ...) drops the fraction of
+        // every single order before averaging, so a 50-minute order counted as 0 hours.
         String sql = """
-            SELECT AVG(TIMESTAMPDIFF(HOUR, submitted.changed_at, delivered.changed_at))
+            SELECT AVG(TIMESTAMPDIFF(SECOND, submitted.changed_at, delivered.changed_at)) / 3600
             FROM order_status_history submitted
             JOIN order_status_history delivered 
                 ON submitted.order_id = delivered.order_id

@@ -470,6 +470,17 @@ describe('ProductFormComponent', () => {
       fixture.detectChanges();
     });
 
+    it('should send an emptied description so the API clears it', () => {
+      productService.updateProduct.mockReturnValue(of(mockProduct));
+      component.description?.setValue('');
+      component.description?.markAsDirty();
+
+      component.onSubmit();
+
+      expect(productService.updateProduct).toHaveBeenCalledWith(
+        'prod-1', expect.objectContaining({ description: '' }), expect.any(Object));
+    });
+
     it('should update product with valid data', () => {
       productService.updateProduct.mockReturnValue(of(mockProduct));
 

@@ -13,6 +13,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -80,6 +81,32 @@ class RateLimitFilterTest {
                                 }))
                         .andExpect(status().isUnauthorized()); // login fails but filter passes
             }
+        }
+
+        @Test
+        @DisplayName("counts percent-encoded spellings of an auth path")
+        void countsPercentEncodedAuthPath() throws Exception {
+            URI encodedLogin = URI.create("/api/v1/%61uth/login");
+
+            for (int i = 0; i < 20; i++) {
+                mockMvc.perform(post(encodedLogin)
+                                .contentType("application/json")
+                                .content("{\"email\":\"test@example.com\",\"password\":\"wrongpassword\"}")
+                                .with(request -> {
+                                    request.setRemoteAddr("192.168.1.150");
+                                    return request;
+                                }))
+                        .andExpect(status().isUnauthorized());
+            }
+
+            mockMvc.perform(post(encodedLogin)
+                            .contentType("application/json")
+                            .content("{\"email\":\"test@example.com\",\"password\":\"wrongpassword\"}")
+                            .with(request -> {
+                                request.setRemoteAddr("192.168.1.150");
+                                return request;
+                            }))
+                    .andExpect(status().isTooManyRequests());
         }
 
         @Test

@@ -15,11 +15,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -557,6 +559,103 @@ class OrderServiceTest {
         assertThat(result.getNotes()).isEqualTo("Updated notes");
 
         verify(orderRepository).save(any(Order.class));
+    }
+
+    @Test
+    void updateOrder_whenItemsChange_thenKeepsLinesOfProductsThatStay() {
+        // Hibernate flushes inserts before deletes, so a product that stays on the order must
+        // keep its row. A new row for it would break uq_order_item_product (order_id, product_id).
+        OrderItem kept = orderItem("line-1", "product-a", 1);
+        OrderItem dropped = orderItem("line-2", "product-b", 2);
+        Instant before = Instant.parse("2026-01-01T00:00:00Z");
+        Order order = Order.builder()
+                .id(ORDER_ID)
+                .tenantId(TENANT_ID)
+                .status(OrderStatus.DRAFT)
+                .updatedAt(before)
+                .build();
+        order.addItem(kept);
+        order.addItem(dropped);
+
+        when(orderRepository.findByIdAndTenantId(ORDER_ID, TENANT_ID)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(productService.getProductEntity("product-c")).thenReturn(product("product-c"));
+
+        UpdateOrderRequest request = new UpdateOrderRequest();
+        request.setItems(List.of(
+                new CreateOrderItemRequest("product-a", 5),
+                new CreateOrderItemRequest("product-c", 3)));
+        orderService.updateOrder(ORDER_ID, request, USER_ID);
+
+        assertThat(order.getItems()).hasSize(2);
+        assertThat(order.getItems().get(0)).isSameAs(kept);
+        assertThat(kept.getQuantity()).isEqualTo(5);
+        assertThat(order.getItems().get(1).getProduct().getId()).isEqualTo("product-c");
+        // Changing only the lines does not bump @Version. The order row itself has to change.
+        assertThat(order.getUpdatedAt()).isAfter(before);
+    }
+
+    @Test
+    void createOrder_whenCustomerIsInactive_thenThrowsInvalidRequestException() {
+        Customer inactive = Customer.builder()
+                .id(CUSTOMER_ID)
+                .tenantId(TENANT_ID)
+                .status(CustomerStatus.INACTIVE)
+                .build();
+        when(customerService.getCustomerEntity(CUSTOMER_ID)).thenReturn(inactive);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCustomerId(CUSTOMER_ID);
+        request.setItems(List.of(new CreateOrderItemRequest(PRODUCT_ID, 1)));
+
+        assertThatThrownBy(() -> orderService.createOrder(request, USER_ID))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("inactive");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void submitOrder_thenReservesStockInProductIdOrder() {
+        // Two orders with the same products in a different line order must lock the stock rows
+        // in the same order, or MySQL rolls one of them back with a deadlock.
+        Order order = Order.builder()
+                .id(ORDER_ID)
+                .tenantId(TENANT_ID)
+                .status(OrderStatus.DRAFT)
+                .build();
+        order.addItem(orderItem("line-1", "product-b", 1));
+        order.addItem(orderItem("line-2", "product-a", 2));
+
+        when(orderRepository.findByIdAndTenantId(ORDER_ID, TENANT_ID)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(userService.getUserEntity(USER_ID)).thenReturn(
+                User.builder().id(USER_ID).email("user@test.com").build());
+
+        orderService.submitOrder(ORDER_ID, new TransitionRequest(), USER_ID);
+
+        InOrder stockCalls = inOrder(stockMovementService);
+        stockCalls.verify(stockMovementService).reserveStock("product-a", 2, ORDER_ID, USER_ID);
+        stockCalls.verify(stockMovementService).reserveStock("product-b", 1, ORDER_ID, USER_ID);
+    }
+
+    private static Product product(String id) {
+        return Product.builder()
+                .id(id)
+                .sku(id)
+                .name(id)
+                .unitPrice(new BigDecimal("10.00"))
+                .status(ProductStatus.ACTIVE)
+                .build();
+    }
+
+    private static OrderItem orderItem(String id, String productId, int quantity) {
+        return OrderItem.builder()
+                .id(id)
+                .product(product(productId))
+                .quantity(quantity)
+                .unitPrice(BigDecimal.ZERO)
+                .totalPrice(BigDecimal.ZERO)
+                .build();
     }
 
     @Test

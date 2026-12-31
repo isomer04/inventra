@@ -14,6 +14,11 @@ export class LowStockAlertsComponent {
   loading  = input(false);
 
   readonly alertItems = computed(() =>
-    this.products().filter(p => p.quantityOnHand <= p.reorderPoint)
+    this.products().filter(p => this.available(p) <= p.reorderPoint)
   );
+
+  /** Reserved units are already promised to orders, so low stock counts what is left. */
+  available(item: InventoryItem): number {
+    return item.quantityOnHand - item.quantityReserved;
+  }
 }

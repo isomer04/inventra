@@ -20,6 +20,8 @@ public record CreateProductRequest(
 
         @NotNull(message = "Unit price is required")
         @DecimalMin(value = "0.0", inclusive = true, message = "Unit price must be >= 0")
+        // Matches DECIMAL(12,2). MySQL silently rounds extra decimals, so 10.005 was stored as 10.01.
+        @Digits(integer = 10, fraction = 2, message = "Unit price must have at most 10 digits and 2 decimals")
         BigDecimal unitPrice,
 
         @Size(max = 30, message = "Unit of measure must not exceed 30 characters")

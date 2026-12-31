@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, ActivatedRouteSnapshot, convertToParamMap, provideRouter } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -72,9 +72,18 @@ describe('OrderListComponent', () => {
     component.endDate = '2026-01-31';
     component.onFilterChange();
     expect(orderService.getOrders).toHaveBeenCalledWith(expect.objectContaining({ 
-      startDate: '2026-01-01',
-      endDate: '2026-01-31'
+      // Whole local days as ISO date-times. The API answers a bare '2026-01-01' with an error.
+      startDate: new Date(2026, 0, 1).toISOString(),
+      endDate: new Date(2026, 0, 31, 23, 59, 59, 999).toISOString()
     }));
+  });
+
+  it('should start filtered by the customer from the link', () => {
+    TestBed.inject(ActivatedRoute).snapshot = {
+      queryParamMap: convertToParamMap({ customerId: 'c1' })
+    } as ActivatedRouteSnapshot;
+    fixture.detectChanges();
+    expect(orderService.getOrders).toHaveBeenCalledWith(expect.objectContaining({ customerId: 'c1' }));
   });
 
   it('should navigate to page', () => {

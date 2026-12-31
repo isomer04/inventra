@@ -258,6 +258,46 @@ class OrderLifecycleIntegrationTest extends BaseIntegrationTest {
         }
 
         @Test
+        @DisplayName("Editing a DRAFT order can keep a product and change its quantity")
+        void draftItemsCanBeEdited() throws Exception {
+            String orderId = createOrder(customerId, productId, 1);
+
+            mockMvc.perform(put("/api/v1/orders/" + orderId)
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "items", List.of(Map.of(
+                                            "productId", productId,
+                                            "quantity", 7))))))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get("/api/v1/orders/" + orderId)
+                            .header("Authorization", bearer(token)))
+                    .andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].quantity").value(7));
+        }
+
+        @Test
+        @DisplayName("An inactive customer cannot be given a new order")
+        void inactiveCustomerCannotOrder() throws Exception {
+            mockMvc.perform(put("/api/v1/customers/" + customerId)
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("status", "INACTIVE"))))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/orders")
+                            .header("Authorization", bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "customerId", customerId,
+                                    "items", List.of(Map.of(
+                                            "productId", productId,
+                                            "quantity", 1))))))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
         @DisplayName("SUBMITTED order cannot be updated")
         void submittedCannotBeUpdated() throws Exception {
             String orderId = createOrder(customerId, productId, 1);

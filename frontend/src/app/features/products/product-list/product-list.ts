@@ -1,5 +1,5 @@
 import { Component, OnInit, inject, DestroyRef, signal, computed } from '@angular/core';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CurrencyPipe } from '@angular/common';
 import { ProductService } from '../../../core/services/product.service';
@@ -23,6 +23,7 @@ export class ProductListComponent implements OnInit {
   private categoryService = inject(CategoryService);
   private toastService = inject(ToastService);
   private destroyRef = inject(DestroyRef);
+  private route = inject(ActivatedRoute);
 
   products = signal<Product[]>([]);
   categories = signal<Category[]>([]);
@@ -43,6 +44,8 @@ export class ProductListComponent implements OnInit {
   Math = Math;
 
   ngOnInit(): void {
+    // The category link on a product page points here with ?categoryId=.
+    this.selectedCategoryId = this.route.snapshot.queryParamMap.get('categoryId') ?? '';
     this.loadCategories();
     this.loadProducts();
   }

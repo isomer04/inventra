@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DashboardService } from '../../core/services/dashboard.service';
 import { DashboardOverview } from '../../models/dashboard.model';
+import { InventoryItem } from '../../models/inventory.model';
 
 import { KpiCardComponent } from './kpi-card/kpi-card';
 import { StockHealthChartComponent, StockHealthSummary } from './stock-health-chart/stock-health-chart';
@@ -66,19 +67,18 @@ export class DashboardComponent implements OnInit {
     return v != null ? v.toLocaleString() : null;
   });
 
-  // NOTE: outOfStock is derived from lowStockItems (quantityOnHand === 0).
-  // If the backend's /low-stock endpoint excludes zero-quantity items
-  // (i.e. filters quantityOnHand > 0), outOfStock will always be 0 and the
-  // in-stock segment will be inflated. Verify the backend contract; ideally
-  // the API should return a dedicated StockHealthSummary with all three counts.
+  // The /low-stock endpoint returns every item whose available stock (on hand minus
+  // reserved) is at or below its reorder point, including items with nothing left.
+  // Use the same definition here, so the chart agrees with the inventory page.
 
   readonly stockHealthSummary = computed((): StockHealthSummary | null => {
     const items = this.data()?.lowStockItems;
     const summary = this.data()?.inventorySummary;
     if (!summary) return null;
 
-    const lowStock = items?.filter(i => i.quantityOnHand > 0 && i.quantityOnHand <= i.reorderPoint).length ?? 0;
-    const outOfStock = items?.filter(i => i.quantityOnHand === 0).length ?? 0;
+    const available = (i: InventoryItem) => i.quantityOnHand - i.quantityReserved;
+    const lowStock = items?.filter(i => available(i) > 0 && available(i) <= i.reorderPoint).length ?? 0;
+    const outOfStock = items?.filter(i => available(i) <= 0).length ?? 0;
     const total = summary.totalSkus ?? 0;
     const inStock = Math.max(0, total - lowStock - outOfStock);
 

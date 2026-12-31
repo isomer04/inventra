@@ -80,18 +80,20 @@ export class CategoryTreeComponent implements OnInit {
       const node = map.get(cat.id)!;
       if (cat.parentId) {
         const parent = map.get(cat.parentId);
-        if (parent) { node.level = parent.level + 1; parent.children.push(node); }
+        if (parent) { parent.children.push(node); }
         else { roots.push(node); }
       } else {
         roots.push(node);
       }
     });
 
-    const sortNodes = (nodes: CategoryNode[]) => {
+    // Levels are set from the root down. The API returns categories in no particular order,
+    // so a child can come before its parent in the list.
+    const sortNodes = (nodes: CategoryNode[], level: number) => {
       nodes.sort((a, b) => a.name.localeCompare(b.name));
-      nodes.forEach(node => sortNodes(node.children));
+      nodes.forEach(node => { node.level = level; sortNodes(node.children, level + 1); });
     };
-    sortNodes(roots);
+    sortNodes(roots, 0);
     return roots;
   }
 
@@ -201,7 +203,10 @@ export class CategoryTreeComponent implements OnInit {
     const path: string[] = [category.name];
     let currentId = category.parentId;
     const categories = this.categories();
-    while (currentId) {
+    // Old data may contain a cycle (A under B under A). Stop there instead of looping forever.
+    const visited = new Set([category.id]);
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
       const parent = categories.find(c => c.id === currentId);
       if (parent) { path.unshift(parent.name); currentId = parent.parentId; }
       else break;

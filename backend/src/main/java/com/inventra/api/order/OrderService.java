@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.*;
 
 @Slf4j
@@ -55,7 +56,7 @@ public class OrderService {
                 LogSanitizer.sanitize(userId),
                 LogSanitizer.sanitize(tenantId));
 
-        Customer customer = customerService.getCustomerEntity(request.getCustomerId());
+        Customer customer = requireActiveCustomer(request.getCustomerId());
         User user = userService.getUserEntity(userId);
         String orderNumber = orderNumberGenerator.generateOrderNumber();
 
@@ -110,15 +111,17 @@ public class OrderService {
 
         Order order = requireEditableOrder(orderId, tenantId);
 
-        if (request.getCustomerId() != null) {
-            order.setCustomer(customerService.getCustomerEntity(request.getCustomerId()));
+        if (request.getCustomerId() != null
+                && !request.getCustomerId().equals(order.getCustomer().getId())) {
+            order.setCustomer(requireActiveCustomer(request.getCustomerId()));
         }
 
         if (request.getItems() != null) {
-            order.clearItems();
-            if (!request.getItems().isEmpty()) {
-                addItemsToOrder(order, request.getItems());
-            }
+            replaceItems(order, request.getItems());
+            // Order items sit on the inverse side of the association, so changing them alone
+            // does not bump the order's @Version. Touching the order makes this edit collide
+            // with a concurrent submit instead of silently changing an already submitted order.
+            order.setUpdatedAt(Instant.now());
         }
 
         if (request.getNotes() != null) {
@@ -260,6 +263,16 @@ public class OrderService {
         return applyTransitionAndAudit(order, OrderStatus.CANCELLED, request, userId, AuditEventType.ORDER_CANCELLED.toString());
     }
 
+    /** Inactive customers keep their existing orders but cannot be given new ones. */
+    private Customer requireActiveCustomer(String customerId) {
+        Customer customer = customerService.getCustomerEntity(customerId);
+        if (customer.getStatus() == CustomerStatus.INACTIVE) {
+            throw new InvalidRequestException(
+                    "This customer is inactive. Reactivate the customer before creating orders for them.");
+        }
+        return customer;
+    }
+
     private Order requireOrder(String orderId, String tenantId) {
         return orderRepository.findByIdAndTenantId(orderId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
@@ -350,6 +363,30 @@ public class OrderService {
     }
 
     /**
+     * Makes the order's lines match the request. Lines for products that stay on the order are
+     * updated in place. Removing and re-adding them does not work: Hibernate flushes inserts
+     * before deletes, so the new row would hit uq_order_item_product (order_id, product_id)
+     * while the old row is still there.
+     */
+    private void replaceItems(Order order, List<CreateOrderItemRequest> itemRequests) {
+        requireDistinctProducts(itemRequests);
+
+        Map<String, CreateOrderItemRequest> requestedByProduct = new LinkedHashMap<>();
+        itemRequests.forEach(r -> requestedByProduct.put(r.getProductId(), r));
+
+        for (OrderItem item : List.copyOf(order.getItems())) {
+            CreateOrderItemRequest kept = requestedByProduct.remove(item.getProduct().getId());
+            if (kept == null) {
+                order.removeItem(item);
+            } else {
+                item.setQuantity(kept.getQuantity());
+            }
+        }
+
+        addItemsToOrder(order, List.copyOf(requestedByProduct.values()));
+    }
+
+    /**
      * Locks each item's unit price to the current product price and validates
      * that every product is ACTIVE. Called during order submission.
      */
@@ -365,45 +402,58 @@ public class OrderService {
         }
     }
 
-    private List<Product> validateAndGetProducts(List<CreateOrderItemRequest> items) {
-        List<String> productIds = items.stream()
-                .map(CreateOrderItemRequest::getProductId)
-                .distinct()
-                .toList();
-
+    private void requireDistinctProducts(List<CreateOrderItemRequest> items) {
         // uq_order_item_product UNIQUE (order_id, product_id) rejects repeated products,
         // so two lines naming the same product used to surface as a 500 at flush time.
-        // The .distinct() above only deduplicates the product *lookup*; the item loop in
-        // addItemsToOrder still creates one row per request entry. Fail here with a 400
+        // The item loop in addItemsToOrder creates one row per request entry. Fail here with a 400
         // that names the problem instead of letting the constraint speak for us.
-        if (productIds.size() != items.size()) {
+        long distinctProducts = items.stream()
+                .map(CreateOrderItemRequest::getProductId)
+                .distinct()
+                .count();
+        if (distinctProducts != items.size()) {
             throw new InvalidRequestException(
                     "An order cannot list the same product twice. Combine the quantities into one line.");
         }
+    }
+
+    private List<Product> validateAndGetProducts(List<CreateOrderItemRequest> items) {
+        requireDistinctProducts(items);
 
         List<Product> products = new ArrayList<>();
-        for (String productId : productIds) {
-            products.add(productService.getProductEntity(productId));
+        for (CreateOrderItemRequest item : items) {
+            products.add(productService.getProductEntity(item.getProductId()));
         }
         return products;
     }
 
+    /**
+     * Stock rows are always locked in product-id order. Two orders holding the same products in
+     * a different line order would otherwise lock them crosswise, and MySQL would kill one of
+     * the transactions with a deadlock error.
+     */
+    private static List<OrderItem> inLockOrder(Order order) {
+        return order.getItems().stream()
+                .sorted(Comparator.comparing((OrderItem item) -> item.getProduct().getId()))
+                .toList();
+    }
+
     private void reserveStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.reserveStock(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }
     }
 
     private void releaseStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.releaseReservation(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }
     }
 
     private void deductStockForItems(Order order, String userId) {
-        for (OrderItem item : order.getItems()) {
+        for (OrderItem item : inLockOrder(order)) {
             stockMovementService.deductStock(
                     item.getProduct().getId(), item.getQuantity(), order.getId(), userId);
         }
