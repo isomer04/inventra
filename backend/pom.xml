@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -20,19 +20,19 @@
     <properties>
         <java.version>25</java.version>
         <jjwt.version>0.13.0</jjwt.version>
-        <mapstruct.version>1.6.3</mapstruct.version>
-        <springdoc.version>3.0.3</springdoc.version>
-        <spotbugs-maven-plugin.version>4.10.3.0</spotbugs-maven-plugin.version>
+        <mapstruct.version>1.7.0</mapstruct.version>
+        <springdoc.version>3.3.1</springdoc.version>
+        <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <findsecbugs-plugin.version>1.14.0</findsecbugs-plugin.version>
-        <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
+        <maven-enforcer-plugin.version>3.8.0</maven-enforcer-plugin.version>
         <!--
           OWASP Dependency-Check 12.x uses NVD API v2.
           v1 was deprecated and stops returning data; older 10.x scanner
           would silently produce empty results.
         -->
         <dependency-check-maven.version>12.2.2</dependency-check-maven.version>
-        <jacoco-maven-plugin.version>0.8.15</jacoco-maven-plugin.version>
-        <pitest-maven-plugin.version>1.25.8</pitest-maven-plugin.version>
+        <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+        <pitest-maven-plugin.version>1.31.1</pitest-maven-plugin.version>
         <pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
     </properties>
 
@@ -55,7 +55,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.20.0</version>
+                <version>3.22.0</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
