@@ -3,7 +3,7 @@
 # Pinned to SHA-256 digest for supply chain integrity
 # To update: docker pull node:22-alpine && docker pull nginxinc/nginx-unprivileged:alpine
 #            then update the digests below (last verified: 2026-05-23)
-FROM node:26-alpine@sha256:e88a35be04478413b7c71c455cd9865de9b9360e1f43456be5951032d7ac1a66 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --ignore-scripts
@@ -17,7 +17,7 @@ RUN npm run build:prod
 # At startup the entrypoint checks for /etc/ssl/inventra/cert.pem:
 #   cert present  → HTTPS on 8443 + HTTP→HTTPS redirect on 8080
 #   cert absent   → HTTP-only on 8080 with a loud warning (dev/staging only)
-FROM nginxinc/nginx-unprivileged:alpine@sha256:18d67281256ded39ff65e010ae4f831be18f19356f83c60bc546492c7eb6dd23
+FROM nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
 
